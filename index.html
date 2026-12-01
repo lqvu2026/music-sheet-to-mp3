@@ -253,7 +253,7 @@ function boxFrac(ii, w, h, xa, ya, xb, yb) {
 function stemRun(m, w, h, cx, cy, d, dir) {
   // dir -1: stem going up on the right of the head; +1: going down on the left.
   const sideX = cx + (dir < 0 ? 1 : -1) * 0.5 * d;
-  const r = Math.max(2, Math.round(0.2 * d));
+  const r = Math.max(2, Math.round(0.3 * d));
   let best = { n: 0, x: Math.round(sideX), end: Math.round(cy) };
   for (let dx = -r; dx <= r; dx++) {
     const x = Math.round(sideX + dx);
@@ -261,7 +261,7 @@ function stemRun(m, w, h, cx, cy, d, dir) {
     let n = 0, gap = 0, yy = Math.round(cy), end = yy;
     while (yy >= 0 && yy < h) {
       if (m[yy * w + x]) { n++; gap = 0; end = yy; }
-      else { gap++; if (gap > 2) break; }
+      else { gap++; if (gap > (n === 0 ? Math.round(0.45 * d) : 2)) break; }
       yy += dir;
     }
     if (n > best.n) best = { n, x, end };
@@ -271,7 +271,7 @@ function stemRun(m, w, h, cx, cy, d, dir) {
 
 function uniqHas(cands, sx, t, d) {
   // Is a solid head already found at either end of this stem?
-  return cands.some(c => !c.hollow && Math.abs(c.cx - sx) < 1.1 * d && (Math.abs(c.cy - t.y1) < 0.8 * d || Math.abs(c.cy - t.y0) < 0.8 * d));
+  return cands.some(c => !c.hollow && Math.abs(c.cx - sx) < 1.1 * d && (Math.abs(c.cy - t.y1) < 0.5 * d || Math.abs(c.cy - t.y0) < 0.5 * d));
 }
 
 function hasTie(m, w, h, a, b, d) {
@@ -374,6 +374,15 @@ function readStaff(bin, W, H, st, opt) {
         const vrun = xx => { if (xx < 0 || xx >= w) return 0; let up = 0, dn = 0; while (rowY - up - 1 >= 0 && m[(rowY - up - 1) * w + xx]) up++; while (rowY + dn + 1 < h && m[(rowY + dn + 1) * w + xx]) dn++; return up + dn + 1; };
         const sideRun = (xx0) => Math.max(vrun(xx0 - 1), vrun(xx0), vrun(xx0 + 1));
         if (sideRun(c.minx - 3) >= 2.2 * d && sideRun(c.maxx + 3) >= 2.2 * d) continue;
+        // The white wedge between two solid heads stacked on each other has thick black above and below it;
+        // the outline of a hollow head is thin there.
+        {
+          const cxm = Math.round((c.minx + c.maxx) / 2);
+          let up = 0, dn = 0;
+          while (c.miny - up - 1 >= 0 && mask[(c.miny - up - 1) * w + cxm]) up++;
+          while (c.maxy + dn + 1 < h && mask[(c.maxy + dn + 1) * w + cxm]) dn++;
+          if (up >= 0.5 * d && dn >= 0.5 * d) continue;
+        }
         cands.push({ cx: (c.minx + c.maxx) / 2, cy: (c.miny + c.maxy) / 2, hollow: true });
       }
     }
@@ -411,11 +420,29 @@ function readStaff(bin, W, H, st, opt) {
         { cx: sx + 0.62 * d, cy: t.y0 + 0.05 * d, x0: sx + 0.1 * d, x1: sx + 1.25 * d }    // stem down, head at the top right
       ];
       let best = null;
-      for (const hy of hyp) {
+      // Heads already found near one end of the stem say which end carries the heads; look for a missed one there only.
+      const near = yy => cands.some(c => !c.hollow && Math.abs(c.cx - sx) < 1.1 * d && Math.abs(c.cy - yy) < 1.2 * d);
+      const nb = near(t.y1), nt = near(t.y0);
+      for (const hy of (nb && !nt ? [hyp[0]] : nt && !nb ? [hyp[1]] : hyp)) {
         const f = boxFrac(ii, w, h, hy.x0, hy.cy - 0.42 * d, hy.x1, hy.cy + 0.42 * d);
         if (f >= 0.35 && f <= 0.95 && (!best || f > best.f)) best = { f, cx: hy.cx, cy: hy.cy };
       }
-      if (best) cands.push({ cx: best.cx, cy: best.cy, hollow: true });
+      if (best) {
+        // A black centre means a solid head that fused with its neighbour, not an outline.
+        const cen = boxFrac(ii, w, h, best.cx - 0.2 * d, best.cy - 0.15 * d, best.cx + 0.2 * d, best.cy + 0.15 * d);
+        if (cen >= 0.7) {
+          // The stem ends somewhere inside the head, so settle on the line or space that holds the most black.
+          let bk = null;
+          const k0 = Math.round(((st.top + 4 * d) - (y0 + best.cy)) / (d / 2));
+          for (let k = k0 - 1; k <= k0 + 1; k++) {
+            const gy = (st.top + 4 * d) - k * d / 2 - y0;
+            const fr = boxFrac(ii, w, h, best.cx - 0.45 * d, gy - 0.22 * d, best.cx + 0.45 * d, gy + 0.22 * d);
+            if (!bk || fr > bk.fr + 0.02) bk = { fr, cy: gy };
+          }
+          best.cy = bk.cy;
+        }
+        cands.push({ cx: best.cx, cy: best.cy, hollow: cen < 0.7 });
+      }
     }
   }
   // Hollow chords: outlined heads stacked a whole space apart, one above or below a hollow head already found.
@@ -498,6 +525,19 @@ function readStaff(bin, W, H, st, opt) {
     while (b < w - 1 && m[ry * w + b + 1]) b++;
     return b - a + 1 <= 1.65 * d;
   });
+  // A solid head fused with a neighbour or half cut by a line can be missed: look one full space above and below each solid head.
+  for (const c0 of heads.slice()) {
+    if (c0.hollow) continue;
+    for (const sg of [-1, 1]) {
+      const cy = c0.cy + sg * d;
+      const f = Math.max(0, ...[-0.2, -0.1, 0, 0.1, 0.2].map(dy => boxFrac(ii, w, h, c0.cx - 0.45 * d, cy + (dy - 0.22) * d, c0.cx + 0.45 * d, cy + (dy + 0.22) * d)));
+      if (f < 0.78) continue;
+      if (heads.some(o => Math.abs(o.cx - c0.cx) < 0.6 * d && Math.abs(o.cy - cy) < 0.6 * d)) continue;
+      const stp2 = Math.round((baseG - (y0 + cy)) / (d / 2));
+      if (stp2 < -6 || stp2 > 16) continue;
+      heads.push({ cx: c0.cx, cy, hollow: false });
+    }
+  }
   // The other head of a hollow chord can sit an odd number of half spaces away (a line note against a space note).
   for (const c0 of heads.slice()) {
     if (!c0.hollow) continue;
@@ -689,6 +729,7 @@ function readStaff(bin, W, H, st, opt) {
       if (bh >= 2.2 * d && bh <= 3.5 * d) beats = 1;             // quarter rest
       else if (bh >= 1.3 * d && bh < 2.2 * d) beats = 0.5;       // eighth rest
     }
+    if (!beats && c.minx > 0.5 * d && bw >= 0.3 * d && bw <= 0.9 * d && bh >= 0.8 * d && bh < 1.3 * d && c.miny - topY >= 0.1 * d && c.miny - topY <= 2.0 * d && c.n >= 0.2 * d * d && !comps.some(o => o !== c && o.maxy - o.miny >= 1.8 * d && o.maxx >= c.minx - 1.0 * d && o.minx <= c.maxx + 1.0 * d && o.maxy >= c.miny && o.miny <= c.maxy)) beats = 0.5;   // small eighth rest
     if (!beats) continue;
     // A dot right after the rest makes it longer by half.
     const cyR = (c.miny + c.maxy) / 2;

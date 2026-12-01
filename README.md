@@ -39,3 +39,9 @@ With the key on Auto, each line is read on its own, and a new key signature afte
 1. Create a repository and upload `index.html` and `music-sheet-to-mp3-icon.png`.
 2. Settings, Pages, Source: deploy from the `main` branch, root folder.
 3. Open `https://<your-name>.github.io/<repository>/`.
+
+## Dyads, small rests and dotted notes (Đêm An Bình)
+- Stacked thirds with thin beams are read as eighth-note dyads, not hollow (half) notes.
+- Heads on ledger lines and below the bottom line are found.
+- Small eighth rests next to unflagged notes are read, so "note + eighth rest" bars add up.
+- Stems that start a little away from the head (dotted notes) are now found.
